@@ -908,6 +908,9 @@
     .modal label { font-size: 14px !important; }
   }
 
+  .rozet-iptal { background:#64748b; color:white; margin-left:4px; }
+  tr.iptal-satir { background:#f1f5f9 !important; border-left:5px solid #64748b !important; }
+  @media screen and (max-width:1100px) { tbody tr.iptal-satir { background:#334155 !important; } }
 </style>
 </head>
 <body>
@@ -957,6 +960,7 @@
     <div class="sidebar-grup-baslik">Arşiv</div>
     <div class="filtre-bar">
       <button type="button" data-filtre="yapildi" onclick="filtreSec(this)">✅ Yapıldı</button>
+      <button type="button" data-filtre="iptal" onclick="filtreSec(this)">❌ İptal Edilenler</button>
       <button type="button" data-filtre="hepsi" onclick="filtreSec(this)">📚 Tüm Kayıtlar</button>
     </div>
 
@@ -1298,7 +1302,7 @@
   function gunlukHatirlatmaKontrol() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const bugun = bugunISO();
-    const bugunIsler = musteriler.filter(m => etkinTarih(m) === bugun && !m.yapildi);
+    const bugunIsler = musteriler.filter(m => etkinTarih(m) === bugun && !m.yapildi && m.iptalEdildi !== true);
     if (bugunIsler.length === 0) return;
     const anahtar = 'hatirlatma_' + bugun;
     if (localStorage.getItem(anahtar)) return;
@@ -1421,7 +1425,7 @@
 
   async function tikDegistir(id) {
     const m = musteriler.find(x => x.id === id);
-    if (!m || !window.db) return;
+    if (!m || !window.db || m.iptalEdildi === true) return;
 
     const bugunTarih = new Date().toISOString().split('T')[0];
 
@@ -1483,7 +1487,7 @@
       const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
       // 🔧 DÜZELTME: etkinTarih kullan, yapılanları sayma
       const adet = musteriler.filter(m => {
-        if (m.yapildi === true) return false;
+        if (m.yapildi === true || m.iptalEdildi === true) return false;
         return etkinTarih(m) === iso;
       }).length;
       const gunIndex = d.getDay() === 0 ? 6 : d.getDay() - 1;
@@ -1521,7 +1525,7 @@
     document.getElementById('bugunTarih').textContent = gun.isim + ', ' + gun.iso.split('-').reverse().join('.');
     // 🔧 DÜZELTME: etkinTarih kullan
     const isler = musteriler
-      .filter(m => etkinTarih(m) === gun.iso)
+      .filter(m => m.iptalEdildi !== true && etkinTarih(m) === gun.iso)
       .sort((a, b) => (a.saat || '99:99').localeCompare(b.saat || '99:99'));
     const liste = document.getElementById('bugunListe');
     if (isler.length === 0) {
@@ -1559,7 +1563,7 @@
     }
     // 🔧 DÜZELTME: etkinTarih
     const isler = musteriler
-      .filter(m => etkinTarih(m) === gun.iso)
+      .filter(m => m.iptalEdildi !== true && etkinTarih(m) === gun.iso)
       .sort((a, b) => (a.saat || '99:99').localeCompare(b.saat || '99:99'));
     if (isler.length === 0) { alert(`${gun.isim} için iş yok!`); return; }
     let toplamCiro = isler.reduce((s, m) => s + (Number(m.fiyat) || 0), 0);
@@ -1636,6 +1640,7 @@
 
     if (ay === '') {
       musteriler.forEach(m => {
+        if (m.iptalEdildi === true) return;
         adet++;
         if (m.yapildi === true) {
             ciro += Number(m.fiyat) || 0;
@@ -1649,6 +1654,7 @@
     } else {
       const ayNum = Number(ay), yilNum = Number(yil);
       musteriler.forEach(m => {
+        if (m.iptalEdildi === true) return;
         let islemUygun = false, sonrakiUygun = false;
         if (m.islemTarihi) { const [y, a] = m.islemTarihi.split('-').map(Number); if (y === yilNum && (a - 1) === ayNum) islemUygun = true; }
         if (m.sonrakiTarih) { const [y, a] = m.sonrakiTarih.split('-').map(Number); if (y === yilNum && (a - 1) === ayNum) sonrakiUygun = true; }
@@ -1829,8 +1835,9 @@
   }
 
     function dashboardGuncelle() {
-    let toplam = musteriler.length, bugunSayi = 0, yaklasanSayi = 0, gecmisSayi = 0, konutSayi = 0, isletmeSayi = 0, ciroToplam = 0, yapildiSayi = 0;
+    let toplam = musteriler.filter(m => m.iptalEdildi !== true).length, bugunSayi = 0, yaklasanSayi = 0, gecmisSayi = 0, konutSayi = 0, isletmeSayi = 0, ciroToplam = 0, yapildiSayi = 0;
     musteriler.forEach(m => {
+        if (m.iptalEdildi === true) return;
       if (m.tip === 'konut') konutSayi++; else isletmeSayi++;
       if (m.yapildi === true) { yapildiSayi++; }
       else {
@@ -1865,7 +1872,7 @@
     const eski = document.getElementById('gecikmisToast');
     if (eski) eski.remove();
     const gecikmisler = musteriler.filter(m => {
-      if (m.yapildi === true) return false;
+      if (m.yapildi === true || m.iptalEdildi === true) return false;
       // 🔧 DÜZELTME: etkinTarih
       const fark = gunHesapla(etkinTarih(m));
       return fark !== null && fark < 0;
@@ -1924,7 +1931,7 @@
       if (!confirm('⚠️ Ciro şu an gizli.\n\nExcel çıktısında fiyatlar gerçek değerleriyle yer alacak. Devam etmek istiyor musunuz?')) return;
     }
     const basliklar = ['Yapıldı','Tip','Ad/İşletme','Soyad','Telefon','İlçe','Mahalle','Sokak/Cadde','Bina No','Daire No','Haşere','Fiyat (₺)','İşlem Tarihi','Saat','Sonraki İşlem Tarihi','Notlar'];
-    const satirlar = musteriler.map(m => [m.yapildi ? 'EVET' : 'HAYIR', m.tip === 'isletme' ? 'İşletme' : 'Konut', m.ad, m.soyad || '', m.telefon, m.ilce, m.mahalle, m.sokak, m.binaNo || '', m.daireNo || '', m.hasere, m.fiyat ? Number(m.fiyat).toLocaleString('tr-TR') : '', tarihFormat(m.islemTarihi), m.saat || '', m.sonrakiTarih ? tarihFormat(m.sonrakiTarih) : '', m.notlar || '']);
+    const satirlar = musteriler.map(m => [m.iptalEdildi === true ? 'İPTAL EDİLDİ' : (m.yapildi ? 'EVET' : 'HAYIR'), m.tip === 'isletme' ? 'İşletme' : 'Konut', m.ad, m.soyad || '', m.telefon, m.ilce, m.mahalle, m.sokak, m.binaNo || '', m.daireNo || '', m.hasere, m.fiyat ? Number(m.fiyat).toLocaleString('tr-TR') : '', tarihFormat(m.islemTarihi), m.saat || '', m.sonrakiTarih ? tarihFormat(m.sonrakiTarih) : '', m.notlar || '']);
     const escape = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const csv = [basliklar.map(escape).join(';'), ...satirlar.map(s => s.map(escape).join(';'))].join('\r\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -1980,6 +1987,7 @@
   async function whatsappAc(id) {
     const m = musteriler.find(x => x.id === id);
     if (!m) return;
+    if (m.iptalEdildi === true) return;
     if (!m.sonrakiTarih) { alert('Sonraki işlem tarihi yok.'); return; }
     // 🔧 DÜZELTME: soyad güvenliği
     const isim = m.tip === 'isletme' ? m.ad : `${m.ad || ''} ${m.soyad || ''}`.trim();
@@ -2046,6 +2054,8 @@ Müşteri: ${isim} | Adres: ${adres} | Haşere: ${m.hasere} | Notlar: ${m.notlar
       const yapildi = m.yapildi === true;
 
       // 🔧 DÜZELTME: tip filtrelerinde yapılanlar da gösterilsin (tasarım kararı)
+      if (aktifFiltre === 'iptal') return m.iptalEdildi === true;
+      if (m.iptalEdildi === true) return aktifFiltre === 'hepsi';
       if (aktifFiltre === 'konut') return m.tip === 'konut';
       if (aktifFiltre === 'isletme') return m.tip === 'isletme';
       if (aktifFiltre === 'periyodik') return String(m.tekrarSikligi || '0') !== '0';
@@ -2068,9 +2078,11 @@ Müşteri: ${isim} | Adres: ${adres} | Haşere: ${m.hasere} | Notlar: ${m.notlar
       return (a.saat || '99:99').localeCompare(b.saat || '99:99');
     })
     .forEach(m => {
-      gorunenAdet++; gorunenCiro += Number(m.fiyat) || 0;
+      gorunenAdet++;
+      const iptal = m.iptalEdildi === true;
+      if (!iptal) gorunenCiro += Number(m.fiyat) || 0;
       const yapildi = m.yapildi === true;
-      if (yapildi) gorunenYapildi++; else gorunenYapilmadi++;
+      if (!iptal) { if (yapildi) gorunenYapildi++; else gorunenYapilmadi++; }
       // 🔧 DÜZELTME: etkinTarih
       const farkGun = gunHesapla(etkinTarih(m));
       let satirClass = '', uyari = '';
@@ -2082,6 +2094,7 @@ Müşteri: ${isim} | Adres: ${adres} | Haşere: ${m.hasere} | Notlar: ${m.notlar
         if (farkGun < 0) { satirClass = 'gecmis'; uyari = ` ⚠️ ${Math.abs(farkGun)} gün gecikti!`; }
         else if (farkGun <= 3) { satirClass = 'yaklasan'; uyari = ` (${farkGun} gün kaldı)`; }
       }
+      if (iptal) { satirClass = 'iptal-satir'; uyari = ''; }
       if (duzenlenenId === m.id) satirClass += ' duzenlenen-satir';
       const rozet = m.tip === 'isletme' ? '<span class="rozet rozet-isletme">🏢 İşletme</span>' : '<span class="rozet rozet-konut">🏠 Konut</span>';
       const webRozet = m.web ? ' <span class="rozet rozet-web">🌐 Web</span>' : '';
@@ -2089,28 +2102,28 @@ Müşteri: ${isim} | Adres: ${adres} | Haşere: ${m.hasere} | Notlar: ${m.notlar
       const isim = m.tip === 'isletme' ? m.ad : `${m.ad || ''} ${m.soyad || ''}`.trim();
       let sonrakiGosterim;
       if (m.sonrakiTarih) {
-        if (!m.yapildi && farkGun !== null && farkGun < 0) {
+        if (!iptal && !m.yapildi && farkGun !== null && farkGun < 0) {
           sonrakiGosterim = `<span style="display:inline-block;background:#fff;color:#e74c3c;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:bold;animation:geciktiPulse 1.5s infinite;">⚠️ ${Math.abs(farkGun)} GÜN GECİKTİ</span><br><small style="font-weight:bold;">${tarihFormat(m.sonrakiTarih)}</small>`;
         } else { sonrakiGosterim = `${tarihFormat(m.sonrakiTarih)}${uyari}`; }
       } else {
         const islemFark = gunHesapla(m.islemTarihi);
-        if (!m.yapildi && islemFark !== null && islemFark < 0) {
+        if (!iptal && !m.yapildi && islemFark !== null && islemFark < 0) {
           sonrakiGosterim = `<span style="display:inline-block;background:#fff;color:#e74c3c;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:bold;animation:geciktiPulse 1.5s infinite;">⚠️ ${Math.abs(islemFark)} GÜN GECİKTİ</span>`;
         } else { sonrakiGosterim = '<em style="color:#95a5a6;">Belirtilmedi</em>'; }
       }
       let islemGosterim;
       const islemFark = gunHesapla(m.islemTarihi);
-      if (!m.yapildi && islemFark !== null && islemFark < 0) {
+      if (!iptal && !m.yapildi && islemFark !== null && islemFark < 0) {
         islemGosterim = `<span style="font-weight:bold;">${tarihFormat(m.islemTarihi)}<br><small>⚠️ ${Math.abs(islemFark)} gün geçti</small></span>`;
       } else { islemGosterim = tarihFormat(m.islemTarihi); }
-      const waDisabled = m.sonrakiTarih ? '' : 'disabled';
+      const waDisabled = !iptal && m.sonrakiTarih ? '' : 'disabled';
       const notGosterim = m.notlar ? `<div class="not-kutusu">📝 ${m.notlar.length > 80 ? m.notlar.substring(0, 80) + '...' : m.notlar}</div>` : '<em style="color:#bdc3c7; font-size:11px;">-</em>';
       const fiyatGosterim = m.fiyat ? `<span class="fiyat">${ciroFormat(m.fiyat)}</span>` : '<span class="fiyat-belirtilmedi">-</span>';
       const tr = document.createElement('tr'); tr.className = satirClass;
       tr.innerHTML = `
-        <td class="tik-hucre" data-label="✅"><input type="checkbox" class="tik-kutu" ${yapildi ? 'checked' : ''} onchange="tikDegistir('${m.id}')" title="Yapıldı olarak işaretle"></td>
+        <td class="tik-hucre" data-label="✅"><input type="checkbox" class="tik-kutu" ${yapildi ? 'checked' : ''} ${iptal ? 'disabled' : ''} onchange="tikDegistir('${m.id}')" title="Yapıldı olarak işaretle"></td>
         <td data-label="🕐 Saat"><strong>${m.saat || '-'}</strong></td>
-        <td data-label="Tip">${rozet}${webRozet}</td>
+        <td data-label="Tip">${rozet}${webRozet}${iptal ? ' <span class="rozet rozet-iptal">İptal Edildi</span>' : ''}</td>
         <td data-label="Ad / İşletme"><strong>${isim}</strong></td>
         <td data-label="Telefon">${m.telefon}</td>
         <td data-label="Adres" class="adres-tikla" onclick="yandexMapsAc('${m.id}', event)" title="Yandex Haritalar'da aç">
@@ -2220,7 +2233,7 @@ Müşteri: ${isim} | Adres: ${adres} | Haşere: ${m.hasere} | Notlar: ${m.notlar
             if (change.type === 'added' || change.type === 'modified') {
               const data = change.doc.data();
               const bookingId = change.doc.id;
-              if (!data.aktarildi && !islenenBookings.has(bookingId)) {
+              if (data.iptalEdildi !== true && !data.aktarildi && !islenenBookings.has(bookingId)) {
                 islenenBookings.add(bookingId);
                 try {
                   const yeniMusteri = {
